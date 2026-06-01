@@ -68,7 +68,13 @@ export class FinancialService {
       return { ...charge, asaas_error: err?.message ?? "Erro ao criar pagamento no Asaas" };
     }
 
-    return (await this.repository.findChargeById(charge.id, psychologistId)) ?? charge;
+    const created = (await this.repository.findChargeById(charge.id, psychologistId)) ?? charge;
+
+    this.sendChargeEmail(charge.id, psychologistId).catch((err) => {
+      this.fastify.log.warn({ err }, "[financial] Falha ao enviar email automático de cobrança");
+    });
+
+    return created;
   }
 
   private async createAsaasPaymentAsync(
@@ -186,7 +192,13 @@ export class FinancialService {
       return { ...charge, asaas_error: err?.message ?? "Erro ao criar pagamento no Asaas" };
     }
 
-    return (await this.repository.findChargeById(charge.id, psychologistId)) ?? charge;
+    const created = (await this.repository.findChargeById(charge.id, psychologistId)) ?? charge;
+
+    this.sendChargeEmail(charge.id, psychologistId).catch((err) => {
+      this.fastify.log.warn({ err }, "[financial] Falha ao enviar email automático de cobrança via closePeriod");
+    });
+
+    return created;
   }
 
   async getPublicCharge(id: string) {
