@@ -232,15 +232,38 @@ export class FinancialRepository {
     };
   }
 
-  async findPendingTransfers(): Promise<PendingTransfer[]> {
+  async findPendingTransferCandidates(): Promise<PendingTransfer[]> {
     const { data, error } = await this.supabase
       .from("financial_charges")
       .select("id, psychologist_id, amount, billing_type, paid_at")
       .eq("status", "paid")
       .is("transferred_at", null)
+      .is("transfer_claimed_at", null)
       .not("asaas_payment_id", "is", null);
     if (error) throw error;
     return (data ?? []).filter((c) => c.paid_at !== null) as PendingTransfer[];
+  }
+
+  // Trava atômica: entre dois disparos concorrentes do job de repasse, só um consegue
+  // marcar transfer_claimed_at (a linha já não está mais NULL pro segundo UPDATE casar).
+  async claimTransfers(chargeIds: string[]): Promise<Set<string>> {
+    if (!chargeIds.length) return new Set();
+    const { data, error } = await this.supabase
+      .from("financial_charges")
+      .update({ transfer_claimed_at: new Date().toISOString() })
+      .in("id", chargeIds)
+      .is("transfer_claimed_at", null)
+      .select("id");
+    if (error) throw error;
+    return new Set((data ?? []).map((c) => c.id));
+  }
+
+  async releaseTransferClaim(chargeId: string): Promise<void> {
+    const { error } = await this.supabase
+      .from("financial_charges")
+      .update({ transfer_claimed_at: null })
+      .eq("id", chargeId);
+    if (error) throw error;
   }
 
   async markTransferred(chargeId: string, transferId: string, transferAmount: number): Promise<void> {

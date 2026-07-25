@@ -333,18 +333,27 @@ export class FinancialService {
     }
 
     const platformFeePercent = Number(process.env.PLATFORM_FEE_PERCENT ?? 0);
-    const pending = await this.repository.findPendingTransfers();
+    const candidates = await this.repository.findPendingTransferCandidates();
     const now = new Date();
 
-    for (const charge of pending) {
+    const eligible = candidates.filter((charge) => {
       const settlementDays = SETTLEMENT_DAYS[charge.billing_type ?? "PIX"];
       const availableAt = new Date(charge.paid_at);
       availableAt.setDate(availableAt.getDate() + settlementDays);
-      if (availableAt > now) continue;
+      return availableAt <= now;
+    });
+    if (!eligible.length) return;
 
+    // Reivindica atomicamente antes de chamar o Asaas — se outro disparo do job
+    // (outro agendador, outra réplica) já claimou a mesma cobrança, ela não volta aqui.
+    const claimedIds = await this.repository.claimTransfers(eligible.map((c) => c.id));
+    const pending = eligible.filter((c) => claimedIds.has(c.id));
+
+    for (const charge of pending) {
       const settings = await this.repository.findSettings(charge.psychologist_id);
       if (!settings?.pix_key) {
         this.fastify.log.warn({ chargeId: charge.id }, "[repasse] Psicólogo sem chave PIX, pulando");
+        await this.repository.releaseTransferClaim(charge.id);
         continue;
       }
 
@@ -358,7 +367,10 @@ export class FinancialService {
       const asaasFee = asaasFees[charge.billing_type ?? "PIX"] ?? 1.98;
       const platformFee = Number(charge.amount) * platformFeePercent / 100;
       const transferAmount = Number((Number(charge.amount) - asaasFee - platformFee).toFixed(2));
-      if (transferAmount <= 0) continue;
+      if (transferAmount <= 0) {
+        await this.repository.releaseTransferClaim(charge.id);
+        continue;
+      }
 
       try {
         const transfer = await createAsaasTransfer({
@@ -371,6 +383,7 @@ export class FinancialService {
         this.fastify.log.info({ chargeId: charge.id, transferId: transfer.id }, "[repasse] Transferência realizada");
       } catch (err) {
         this.fastify.log.error({ err, chargeId: charge.id }, "[repasse] Falha ao transferir");
+        await this.repository.releaseTransferClaim(charge.id);
       }
     }
   }
