@@ -4,6 +4,7 @@ import { ptBR } from 'date-fns/locale';
 import { SessionActionService } from './session-action.service';
 import { ScheduleRepository } from '../schedule/schedule.repository';
 import { ReminderService } from '../../services/reminderService';
+import { WHATSAPP_MODULE_ENABLED } from '../../config/pausedModules';
 
 const ACTION_LABELS: Record<string, string> = {
   confirm:    'Presença confirmada',
@@ -200,57 +201,61 @@ const sessionActionRoutes: FastifyPluginAsync = async (fastify: FastifyInstance)
     }
   });
 
-  // ── WhatsApp: verificação do hub challenge ───────────────────────────────
-  fastify.get('/v1/public/whatsapp/webhook', async (request, reply) => {
-    const q = request.query as Record<string, string>;
-    if (q['hub.mode'] === 'subscribe' && q['hub.verify_token'] === process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN) {
-      return reply.send(q['hub.challenge']);
-    }
-    return reply.status(403).send({ message: 'Verificação falhou' });
-  });
+  // [PAUSADO: WHATSAPP] webhook de entrada do WhatsApp (Meta).
+  // Só é registrado com o módulo ligado — ver src/config/pausedModules.ts
+  if (WHATSAPP_MODULE_ENABLED) {
+    // ── WhatsApp: verificação do hub challenge ───────────────────────────────
+    fastify.get('/v1/public/whatsapp/webhook', async (request, reply) => {
+      const q = request.query as Record<string, string>;
+      if (q['hub.mode'] === 'subscribe' && q['hub.verify_token'] === process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN) {
+        return reply.send(q['hub.challenge']);
+      }
+      return reply.status(403).send({ message: 'Verificação falhou' });
+    });
 
-  // ── WhatsApp: recebe mensagens do paciente ───────────────────────────────
-  fastify.post('/v1/public/whatsapp/webhook', async (request, reply) => {
-    try {
-      const body = request.body as any;
-      const message = body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0];
+    // ── WhatsApp: recebe mensagens do paciente ───────────────────────────────
+    fastify.post('/v1/public/whatsapp/webhook', async (request, reply) => {
+      try {
+        const body = request.body as any;
+        const message = body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0];
 
-      fastify.log.info({
-        type:        message?.type ?? 'status_update',
-        from:        message?.from,
-        interactive: message?.interactive,
-        raw:         body?.entry?.[0]?.changes?.[0]?.value,
-      }, '[whatsapp webhook] payload recebido');
+        fastify.log.info({
+          type:        message?.type ?? 'status_update',
+          from:        message?.from,
+          interactive: message?.interactive,
+          raw:         body?.entry?.[0]?.changes?.[0]?.value,
+        }, '[whatsapp webhook] payload recebido');
 
-      if (message) {
-        const fromPhone: string = message.from;
+        if (message) {
+          const fromPhone: string = message.from;
 
-        // Botões de template quick reply chegam como type: "button"
-        if (message.type === 'button') {
-          const payload: string = message.button?.payload;
-          if (payload) await svc().processWhatsAppButtonReply(payload, fromPhone);
-
-        // Mensagens interativas (list reply do seletor de slots)
-        } else if (message.type === 'interactive') {
-          const interactive = message.interactive;
-
-          if (interactive.type === 'button_reply') {
-            const payload: string = interactive.button_reply?.id;
+          // Botões de template quick reply chegam como type: "button"
+          if (message.type === 'button') {
+            const payload: string = message.button?.payload;
             if (payload) await svc().processWhatsAppButtonReply(payload, fromPhone);
 
-          } else if (interactive.type === 'list_reply') {
-            const rowId: string = interactive.list_reply?.id;
-            if (rowId) await svc().processWhatsAppSlotSelection(rowId, fromPhone);
+          // Mensagens interativas (list reply do seletor de slots)
+          } else if (message.type === 'interactive') {
+            const interactive = message.interactive;
+
+            if (interactive.type === 'button_reply') {
+              const payload: string = interactive.button_reply?.id;
+              if (payload) await svc().processWhatsAppButtonReply(payload, fromPhone);
+
+            } else if (interactive.type === 'list_reply') {
+              const rowId: string = interactive.list_reply?.id;
+              if (rowId) await svc().processWhatsAppSlotSelection(rowId, fromPhone);
+            }
           }
         }
+
+      } catch (err) {
+        fastify.log.error({ err }, '[whatsapp webhook] Erro ao processar mensagem');
       }
 
-    } catch (err) {
-      fastify.log.error({ err }, '[whatsapp webhook] Erro ao processar mensagem');
-    }
-
-    return reply.status(200).send({ received: true });
-  });
+      return reply.status(200).send({ received: true });
+    });
+  }
 };
 
 export default sessionActionRoutes;

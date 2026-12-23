@@ -1,5 +1,22 @@
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
+import { WHATSAPP_MODULE_ENABLED } from '../config/pausedModules';
+
+/**
+ * [PAUSADO: WHATSAPP] Enquanto o módulo está pausado, todo envio vira no-op.
+ * Os callers (lembretes, cancelamento, reagendamento, início de sessão)
+ * continuam intactos — nada quebra, nada sai.
+ */
+function whatsappPaused(context: string): boolean {
+  if (WHATSAPP_MODULE_ENABLED) return false;
+  console.log(`[whatsapp] módulo pausado — envio ignorado (${context})`);
+  return true;
+}
+
+/** Log de confirmação de envio — silencioso enquanto o módulo está pausado. */
+function logSent(message: string): void {
+  if (WHATSAPP_MODULE_ENABLED) console.log(message);
+}
 
 function getCredentials() {
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
@@ -29,6 +46,8 @@ async function sendTemplate(
   bodyParams: string[],
   quickReplyButtons?: QuickReplyButton[],
 ): Promise<void> {
+  if (whatsappPaused(`template ${templateName}`)) return;
+
   const { phoneNumberId, accessToken } = getCredentials();
 
   const components: object[] = [
@@ -107,7 +126,7 @@ export async function sendWhatsAppReminder(params: {
     ],
   );
 
-  console.log(`[whatsapp] Lembrete com ações enviado para ${toPhone} — sessão ${params.sessionId}`);
+  logSent(`[whatsapp] Lembrete com ações enviado para ${toPhone} — sessão ${params.sessionId}`);
 }
 
 // ── Notificações ao paciente após ação ──────────────────────────────────────
@@ -137,7 +156,7 @@ export async function sendWhatsAppPatientConfirmed(params: {
     params.patientName, params.psychologistName, formattedDate, formattedTime,
   ]);
 
-  console.log(`[whatsapp] Confirmação de presença enviada para ${toPhone}`);
+  logSent(`[whatsapp] Confirmação de presença enviada para ${toPhone}`);
 }
 
 export async function sendWhatsAppPatientAbsent(params: {
@@ -152,7 +171,7 @@ export async function sendWhatsAppPatientAbsent(params: {
     params.patientName, params.psychologistName,
   ]);
 
-  console.log(`[whatsapp] Ausência registrada enviada para ${toPhone}`);
+  logSent(`[whatsapp] Ausência registrada enviada para ${toPhone}`);
 }
 
 export async function sendWhatsAppPatientRescheduleRequested(params: {
@@ -167,7 +186,7 @@ export async function sendWhatsAppPatientRescheduleRequested(params: {
     params.patientName, params.psychologistName,
   ]);
 
-  console.log(`[whatsapp] Solicitação de reagendamento enviada para ${toPhone}`);
+  logSent(`[whatsapp] Solicitação de reagendamento enviada para ${toPhone}`);
 }
 
 export async function sendWhatsAppPatientRescheduleApproved(params: {
@@ -187,7 +206,7 @@ export async function sendWhatsAppPatientRescheduleApproved(params: {
     params.patientName, params.psychologistName, formattedDate, formattedTime,
   ]);
 
-  console.log(`[whatsapp] Aprovação de reagendamento enviada para ${toPhone}`);
+  logSent(`[whatsapp] Aprovação de reagendamento enviada para ${toPhone}`);
 }
 
 export async function sendWhatsAppPatientRescheduleRejected(params: {
@@ -202,12 +221,14 @@ export async function sendWhatsAppPatientRescheduleRejected(params: {
     params.patientName, params.psychologistName,
   ]);
 
-  console.log(`[whatsapp] Recusa de reagendamento enviada para ${toPhone}`);
+  logSent(`[whatsapp] Recusa de reagendamento enviada para ${toPhone}`);
 }
 
 // ── Mensagens dentro da Service Window (grátis, não precisam de aprovação) ──
 
 export async function sendWhatsAppText(to: string, text: string): Promise<void> {
+  if (whatsappPaused('text')) return;
+
   const toPhone = normalizeBrazilianPhone(to) ?? to;
   const { phoneNumberId, accessToken } = getCredentials();
 
@@ -234,6 +255,8 @@ export async function sendWhatsAppRescheduleSlots(
   slots: Array<{ id: string; label: string }>,
   patientName: string,
 ): Promise<void> {
+  if (whatsappPaused('reschedule slots')) return;
+
   const toPhone = normalizeBrazilianPhone(to) ?? to;
   const { phoneNumberId, accessToken } = getCredentials();
 
@@ -267,7 +290,7 @@ export async function sendWhatsAppRescheduleSlots(
 
   const data = await response.json() as any;
   if (!response.ok) throw new Error(`Meta WhatsApp API: ${data?.error?.message ?? JSON.stringify(data)}`);
-  console.log(`[whatsapp] Lista de slots enviada para ${toPhone}`);
+  logSent(`[whatsapp] Lista de slots enviada para ${toPhone}`);
 }
 
 // psiai_sessao_cancelada — Body: Olá, {{1}}! Sua sessão com {{2}} em {{3}} às {{4}} foi cancelada. Entre em contato para reagendar.
@@ -288,7 +311,7 @@ export async function sendWhatsAppSessionCancelled(params: {
     params.patientName, params.psychologistName, formattedDate, formattedTime,
   ]);
 
-  console.log(`[whatsapp] Cancelamento de sessão enviado para ${toPhone}`);
+  logSent(`[whatsapp] Cancelamento de sessão enviado para ${toPhone}`);
 }
 
 export async function sendWhatsAppSessionStarted(params: {
@@ -305,5 +328,5 @@ export async function sendWhatsAppSessionStarted(params: {
     params.psychologistName
   ]);
 
-  console.log(`[whatsapp] Notificação de sessão iniciada enviada para ${toPhone}`);
+  logSent(`[whatsapp] Notificação de sessão iniciada enviada para ${toPhone}`);
 }
