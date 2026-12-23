@@ -1,3 +1,5 @@
+import { FINANCIAL_MODULE_ENABLED, WHATSAPP_MODULE_ENABLED } from './pausedModules';
+
 export type SubscriptionTier = 'free' | 'pro';
 
 export interface PlanLimits {
@@ -51,8 +53,10 @@ export const PLAN_LIMITS: Record<SubscriptionTier, PlanLimits> = {
     maxTranscriptionsPerMonth: envInt('PLAN_PRO_MAX_TRANSCRIPTIONS', 40),
     maxSynthesesPerMonth: envInt('PLAN_PRO_MAX_SYNTHESES', 30),
     hasTherapeuticInsights: true,
-    hasFinancial: true,
-    hasWhatsAppReminders: true,
+    // [PAUSADO] valor original: true — ver src/config/pausedModules.ts
+    hasFinancial: FINANCIAL_MODULE_ENABLED,
+    // [PAUSADO] valor original: true — ver src/config/pausedModules.ts
+    hasWhatsAppReminders: WHATSAPP_MODULE_ENABLED,
     hasPsychologicalTests: true,
     storageGB: 20,
     description: 'Gestão completa com IA para psicólogos em crescimento.',

@@ -7,6 +7,7 @@ import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
 import { ZodError } from "zod";
 import { AppError } from "./shared/errors/app-error.js";
+import { FINANCIAL_MODULE_ENABLED } from "./config/pausedModules";
 
 import supabasePlugin from "./plugins/supabase";
 import authPlugin from "./plugins/auth";
@@ -289,7 +290,10 @@ export async function buildApp() {
   await app.register(authPlugin);
 
   await app.register(patientActivateRoutes);
-  await app.register(financialPublicRoutes);
+  // [PAUSADO: FINANCEIRO] rotas públicas de cobrança/webhook Asaas
+  if (FINANCIAL_MODULE_ENABLED) {
+    await app.register(financialPublicRoutes);
+  }
   await app.register(sessionActionRoutes);
   await app.register(scheduleRoutes);
   await app.register(patientRoutes);
@@ -302,12 +306,16 @@ export async function buildApp() {
   await app.register(treatmentRoutes);
   await app.register(featuresRoutes);
   await app.register(livekitRoutes);
-  await app.register(financialRoutes);
+  // [PAUSADO: FINANCEIRO] rotas autenticadas do módulo financeiro
+  if (FINANCIAL_MODULE_ENABLED) {
+    await app.register(financialRoutes);
+  }
   await app.register(profileRoutes);
   await app.register(testRoutes);
 
   // Cron só roda em processo persistente — não em Vercel serverless
-  if (process.env.VERCEL !== "1") {
+  // [PAUSADO: FINANCEIRO] job de transferência automática Asaas
+  if (process.env.VERCEL !== "1" && FINANCIAL_MODULE_ENABLED) {
     registerTransferJob(app);
   }
 
